@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>BALIK DÖVME OYUNU</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+
+<style>
+*{user-select:none;touch-action:manipulation;}
+body{
+margin:0;
+font-family:Arial;
+background:linear-gradient(#7dd3ff,#013a63);
+color:white;
+height:100vh;
+display:flex;
+flex-direction:column;
+justify-content:space-between;
+overflow:hidden;
+}
+
+#hud{
+padding:10px;
+display:flex;
+justify-content:space-between;
+align-items:center;
+}
+#score{font-size:20px;}
+#idle{font-size:13px;opacity:.8;}
+button{
+border:none;
+border-radius:8px;
+padding:6px 12px;
+}
+
+#game{
+flex:1;
+display:flex;
+align-items:center;
+justify-content:center;
+}
+
+#fishWrap{position:relative;}
+
+#fish{
+width:60vw;
+max-width:260px;
+transition:transform .06s cubic-bezier(.2,1.4,.4,1);
+}
+
+.hit{transform:scale(.92) rotate(-6deg);}
+.shake{animation:shake .12s;}
+@keyframes shake{
+25%{transform:translate(4px);}
+50%{transform:translate(-4px);}
+75%{transform:translate(3px);}
+}
+
+#damage{
+position:absolute;
+inset:0;
+background:rgba(255,0,0,0);
+pointer-events:none;
+mix-blend-mode:multiply;
+}
+
+#weapon{
+position:absolute;
+bottom:-25px;
+left:50%;
+transform:translateX(-50%);
+font-size:42px;
+}
+
+#gearBar{
+display:flex;
+gap:10px;
+padding:8px;
+overflow-x:auto;
+background:rgba(0,0,0,.25);
+}
+
+.gear{
+min-width:60px;
+height:60px;
+border-radius:10px;
+background:rgba(255,255,255,.15);
+display:flex;
+flex-direction:column;
+align-items:center;
+justify-content:center;
+font-size:24px;
+cursor:pointer;
+opacity:.4;
+}
+
+.gear.active{
+opacity:1;
+background:rgba(255,255,255,.35);
+}
+
+.gear span{font-size:10px;}
+
+#market{
+display:none;
+position:fixed;
+inset:0;
+background:rgba(0,0,0,.9);
+z-index:20;
+padding:20px;
+overflow:auto;
+}
+
+.item{
+border:1px solid white;
+border-radius:10px;
+padding:10px;
+margin-bottom:10px;
+display:flex;
+justify-content:space-between;
+align-items:center;
+}
+
+#credit{
+text-align:center;
+font-size:11px;
+opacity:.7;
+padding:6px 0;
+}
+
+/* KONUŞMA BALONU */
+.speech{
+position:absolute;
+top:-55px;
+left:50%;
+transform:translateX(-50%);
+background:white;
+color:black;
+padding:6px 10px;
+border-radius:12px;
+font-size:13px;
+white-space:nowrap;
+animation:pop 1.8s forwards;
+}
+@keyframes pop{
+0%{opacity:0;transform:translate(-50%,10px);}
+20%{opacity:1;transform:translate(-50%,0);}
+100%{opacity:0;transform:translate(-50%,-20px);}
+}
+</style>
+</head>
+
+<body>
+
+<div id="hud">
+<div>
+<div id="score">💰 0</div>
+<div id="idle">⚙️ 0/sn</div>
+</div>
+<button onclick="openMarket()">🛒 Market</button>
+</div>
+
+<div id="game">
+<div id="fishWrap">
+<img id="fish" src="https://i.imgur.com/kEHLJFi.jpeg">
+<div id="damage"></div>
+<div id="weapon"></div>
+</div>
+</div>
+
+<div id="gearBar"></div>
+
+<div id="credit">
+Bu oyun <b>Kerem Buğra Kaplan</b> tarafından<br>
+<b>Asude Nihal Yakara</b> hazırlanmıştır
+</div>
+
+<div id="market">
+<h2>🛒 Market</h2>
+<div id="items"></div>
+<button onclick="closeMarket()">❌ Kapat</button>
+</div>
+
+<audio id="slap">
+<source src="https://cdn.pixabay.com/download/audio/2022/03/15/audio_7c1c3a7c7d.mp3">
+</audio>
+
+<script>
+let score=0,power=1,idle=0,hits=0;
+let owned=["hand"];
+let active=null;
+
+const talks=[
+"Ahh!",
+"Dur!",
+"Yapma!",
+"Canım acıdı!",
+"Yeter!",
+"😭",
+"😵",
+"💥"
+];
+
+const gears=[
+{id:"hand",icon:"✋",name:"El",p:1,i:0,price:0},
+{id:"glove",icon:"🧤",name:"Eldiven",p:2,i:1,price:50},
+{id:"stick",icon:"🪵",name:"Sopa",p:3,i:2,price:150},
+{id:"hammer",icon:"🔨",name:"Çekiç",p:4,i:3,price:300},
+{id:"axe",icon:"🪓",name:"Balta",p:6,i:5,price:600},
+{id:"electric",icon:"⚡",name:"Elektrik",p:8,i:8,price:1000}
+];
+
+active=gears[0];
+
+const fish=document.getElementById("fish");
+const wrap=document.getElementById("fishWrap");
+const damage=document.getElementById("damage");
+const weapon=document.getElementById("weapon");
+const slap=document.getElementById("slap");
+const scoreEl=document.getElementById("score");
+const idleEl=document.getElementById("idle");
+const bar=document.getElementById("gearBar");
+const market=document.getElementById("market");
+const items=document.getElementById("items");
+
+function updateUI(){
+scoreEl.textContent="💰 "+score;
+idleEl.textContent="⚙️ "+idle+"/sn";
+}
+
+function renderBar(){
+bar.innerHTML="";
+owned.forEach(id=>{
+const g=gears.find(x=>x.id===id);
+const d=document.createElement("div");
+d.className="gear"+(active.id===g.id?" active":"");
+d.innerHTML=`${g.icon}<span>${g.name}</span>`;
+d.onclick=()=>{
+active=g;
+power=g.p;
+idle=g.i;
+weapon.textContent=g.icon;
+renderBar();
+};
+bar.appendChild(d);
+});
+}
+
+function openMarket(){
+market.style.display="block";
+items.innerHTML="";
+gears.forEach(g=>{
+if(owned.includes(g.id)) return;
+const div=document.createElement("div");
+div.className="item";
+div.innerHTML=`
+<span>${g.icon} ${g.name}<br>+${g.p} güç | +${g.i}/sn</span>
+<button onclick="buy('${g.id}')">${g.price} 💰</button>`;
+items.appendChild(div);
+});
+}
+
+function closeMarket(){market.style.display="none";}
+
+function buy(id){
+const g=gears.find(x=>x.id===id);
+if(score<g.price){alert("Puan yetmedi");return;}
+score-=g.price;
+owned.push(g.id);
+renderBar();
+updateUI();
+openMarket();
+}
+
+fish.onclick=()=>{
+score+=power;
+hits++;
+
+slap.currentTime=0;
+slap.play();
+
+fish.classList.add("hit");
+wrap.classList.add("shake");
+setTimeout(()=>{
+fish.classList.remove("hit");
+wrap.classList.remove("shake");
+},80);
+
+damage.style.background=`rgba(255,0,0,${Math.min(hits/80,.6)})`;
+
+if(Math.random()<0.3){
+const b=document.createElement("div");
+b.className="speech";
+b.textContent=talks[Math.floor(Math.random()*talks.length)];
+wrap.appendChild(b);
+setTimeout(()=>b.remove(),1800);
+}
+
+updateUI();
+};
+
+setInterval(()=>{
+score+=idle;
+updateUI();
+},1000);
+
+weapon.textContent=active.icon;
+renderBar();
+updateUI();
+</script>
+
+</body>
+</html>
